@@ -1,1 +1,0 @@
-unzip -o SakaTV_CS3_Kaynak_Destegi_Derleme.zip && git add inputs scripts .github OKU-BENI.txt && git commit -m "SakaTV FIX" && git push origin main

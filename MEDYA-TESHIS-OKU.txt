@@ -1,0 +1,1 @@
+Mevcut SakaTVfix deposuna ekleyin. Eski inputs ve scripts klasorleri gereklidir. Workflow: build-media-diagnostic.yml. Bu bir teshis surumudur; guvenlik ve kaynak kabul kurallari degismemistir. URL veya kimlik bilgisi gostermez.

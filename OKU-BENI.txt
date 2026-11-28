@@ -1,0 +1,23 @@
+SAKATV — CS3 ANDROID KAYNAK DESTEĞİ TEST DERLEMESİ
+
+Hedef: CricifyProvider ve requiresResources=true kullanan eklentilerin Android kaynaklarının normal CloudStream PluginManager ile aynı yöntemle yüklenmesi. Son çalışan CNC APK temel alınmıştır. PHP değişmez. Kaynaklar yerel CS3 dosyasından yüklenir. Oynatma kısıtları değiştirilmez.
+
+DİKKAT: Bu arşiv APK değil, GitHub Actions derleme paketidir. Burada Android derleyicisi bulunmadığı için Gradle derlemesi ve cihaz testi gerçekleştirilmedi. Kaynak düzeltmesi mevcut eski derleme tarifinden yeniden oluşturuldu; derleme tamamlanmadan çalışma garantisi yoktur. Her eklentinin sağlayıcı/oynatma uyumluluğu ayrıca test edilmelidir. Yalnızca yetkili içerikleri kullanın.
+
+1. ZIP'i çıkartın. inputs, scripts ve .github klasörlerini özel GitHub deponuzun köküne yükleyin. inputs içindeki APK parçalarının her biri 20 MB veya altındadır. Gizli .github klasörünün yüklendiğinden emin olun.
+2. GitHub Actions > SakaTV - CS3 kaynak destegi FIX > Run workflow.
+3. Derleme başarılı olursa Artifacts > SakaTV-CS3-Kaynak-FIX içindeki APK'yı indirip kendi anahtarınızla imzalayın. Mevcut APK'nızı yedekleyin.
+4. Cricify'ı açın. Önce katalog yüklemesini, sonra izinli bir yayının oynatılmasını test edin. RekTV, YouTube, TV grubu ve paneli de kontrol edin.
+
+Paket içindeki doğrulama yalnızca gömülü motor içeriğinin değişmesine izin verir. Derleme sırasında bir beklenmeyen değişiklik olursa iş başarısız olur. PHP ayarlarına dokunmayın.
+
+Kaynak isteyen eklentiler:
+CNC-Verse.cs3
+CNC-Verse-Mobile.cs3
+CricifyProvider.cs3
+LivXowProvider.cs3
+PlayFyProvider.cs3
+PlayZTVProvider.cs3
+SKTechProvider.cs3
+SportzxProvider.cs3
+SubscriptionManager.cs3

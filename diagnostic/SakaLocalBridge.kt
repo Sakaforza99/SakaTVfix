@@ -73,10 +73,10 @@ object SakaLocalBridge {
             // until process exit to avoid unsafe class-loader reinitialization on older devices.
         } finally { connection.disconnect() }
     }
-    private fun selectPlugin(context: Context, bundledRecTV: String, id: String): JSONObject {
+    private fun selectPlugin(context: Context, bundledRecTV: String, id: String, retainEntries: Boolean = false): JSONObject {
         require(id in enabledPlugins) { "Eklenti panelde pasif" }
         val descriptor = embeddedCatalog(context).optJSONObject(id) ?: error("Eklenti bu APK'da yok")
-        if (currentPlugin != id) entries.clear()
+        if (currentPlugin != id && !retainEntries) entries.clear()
         val existing = installedPlugins[id]
         val instance = existing ?: run {
             val file = if (id == "RecTVBC") java.io.File(bundledRecTV) else {
@@ -151,8 +151,38 @@ object SakaLocalBridge {
                 selectPlugin(context, pluginPath, selection).toString()
             } else {
                 require(currentPlugin.isNotEmpty() && currentPlugin in enabledPlugins) { "Eklenti panelde pasif" }
-                val q = args.keys().asSequence().associateWith { args.optString(it) }
-                runBlocking { withTimeout(90000L) { dispatch(path, q) } }.toString()
+                val q = args.keys().asSequence().associateWith { args.optString(it) }.toMutableMap()
+                val previousPlugin = currentPlugin
+                val alternate = "HdFilmCehennemi2"
+                // A merged search may select only the configured alternate, and only
+                // while both catalogs are enabled. Never accept an arbitrary plugin ID.
+                val requested = q["catalogPlugin"].orEmpty()
+                val entryOwner = if (path == "/detail" || path == "/play") entries[q["id"]]?.owner else null
+                val scoped = when {
+                    requested.isNotEmpty() -> {
+                        require(path == "/search" && previousPlugin == "RecTVBC" && requested == alternate)
+                        alternate
+                    }
+                    entryOwner != null && entryOwner != previousPlugin -> {
+                        require(previousPlugin == "RecTVBC" && entryOwner == alternate) { "Expired item" }
+                        alternate
+                    }
+                    else -> previousPlugin
+                }
+                try {
+                    if (scoped != previousPlugin) {
+                        require(scoped in enabledPlugins) { "Eklenti panelde pasif" }
+                        val selected = selectPlugin(context, pluginPath, scoped, retainEntries = true)
+                        if (path == "/search") {
+                            val names = selected.getJSONArray("providers")
+                            require(names.length() > 0) { "Alternatif katalog sağlayıcısı bulunamadı" }
+                            q["provider"] = names.getString(0)
+                        }
+                    }
+                    runBlocking { withTimeout(90000L) { dispatch(path, q) } }.toString()
+                } finally {
+                    currentPlugin = previousPlugin
+                }
             }
         } catch (e: Throwable) {
             android.util.Log.e("SakaEmbedded", "Engine: " + e.javaClass.name)
@@ -175,7 +205,7 @@ object SakaLocalBridge {
     private const val PORT = 18765
     private var server: ServerSocket? = null
     private var token = ""
-    private data class Entry(val provider: String, val value: String, val episode: Boolean = false)
+    private data class Entry(val provider: String, val value: String, val episode: Boolean = false, val owner: String)
     private val entries = LinkedHashMap<String, Entry>()
 
     fun offer(activity: Activity) {
@@ -258,7 +288,7 @@ object SakaLocalBridge {
     private fun remember(provider: String, value: String, episode: Boolean = false): String {
         while (entries.size >= 2500) entries.remove(entries.keys.first())
         val id = UUID.randomUUID().toString()
-        entries[id] = Entry(provider, value, episode)
+        entries[id] = Entry(provider, value, episode, currentPlugin)
         return id
     }
     private fun provider(name: String): MainAPI {
@@ -294,6 +324,7 @@ object SakaLocalBridge {
             }
             "/detail" -> {
                 val entry = entries[q["id"]] ?: error("Expired item")
+                require(entry.owner == currentPlugin) { "Expired item" }
                 val api = provider(entry.provider)
                 val loaded = api.load(entry.value) ?: error("No detail")
                 val episodes = when (loaded) {
@@ -307,6 +338,7 @@ object SakaLocalBridge {
             }
             "/play" -> {
                 val entry = entries[q["id"]] ?: error("Expired item")
+                require(entry.owner == currentPlugin) { "Expired item" }
                 require(entry.episode)
                 val api = provider(entry.provider)
                 val results = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())

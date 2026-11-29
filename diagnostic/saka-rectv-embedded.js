@@ -36,6 +36,7 @@ function sendClownGroups(){
 }
 function clownBackGroup(){if(!clownMode()||!view||view.type!=='list')return false;var h=trail.filter(function(v){return v.type==='home';})[0]||make('home');trail=[];display(h);return true;}
 
+var NETFLIX_ALT_ID='HdFilmCehennemi2';
 var TV_ID='__saka_live_tv', TV_SOURCE_ID='RecTVBC', tvGroup={id:TV_ID,name:'TV'}, tvHome=null;
 // Set true to restore the separate legacy Netflix catalog.
 w.SakaLegacyNetflixEnabled = false;
@@ -73,7 +74,9 @@ function loadPanelPresentation(){
 var lastPhonePortrait=phoneDock();
 function tvMode(){return !!plugin&&plugin.id===TV_ID;}
 function tvPlugins(){return plugins.filter(function(p){return p.id===TV_SOURCE_ID;});}
-function groupPlugins(){return tvPlugins().length?plugins.concat([tvGroup]):plugins;}
+function netflixMerged(){return !w.SakaLegacyNetflixEnabled&&plugins.some(function(p){return p.id===TV_SOURCE_ID;})&&plugins.some(function(p){return p.id===NETFLIX_ALT_ID;});}
+function mergedNetflixSearch(v){return !!v&&v.type==='search'&&!!v.query&&!!plugin&&plugin.id===TV_SOURCE_ID&&netflixMerged();}
+function groupPlugins(){var list=netflixMerged()?plugins.filter(function(p){return p.id!==NETFLIX_ALT_ID;}):plugins;return tvPlugins().length?list.concat([tvGroup]):list;}
 function enabledGroup(id){return groupPlugins().some(function(p){return p.id===id;});}
 var density = setting('density', 'normal'), playMode = setting('play', 'direct');
 var nativeWait = 100000;
@@ -877,6 +880,46 @@ function renderList() {
   add(scroller,'h2','rk-heading',v.section.name);
   renderResults();
 }
+// Match only normalized title and media kind. Keep explicit release years distinct.
+function mergedTitleKey(item){
+  var title=fold(item.title||item.name||'');
+  if(title.normalize)title=title.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+  title=title.replace(/[\s\-–—_.,:;!?()\[\]{}\/\\'"‘’“”]+/g,' ').trim();
+  var kind=fold(item.kind||'');
+  kind=/movie|film/.test(kind)?'movie':/series|dizi|anime|cartoon|dorama/.test(kind)?'series':kind;
+  return title?kind+'|'+title:'';
+}
+function uniqueMergedItems(items,existing){
+  var seen=Object.create(null);
+  existing.forEach(function(r){r.items.forEach(function(it){var key=mergedTitleKey(it);if(key)seen[key]=true;});});
+  return items.filter(function(it){var key=mergedTitleKey(it);if(!key||seen[key])return false;seen[key]=true;return true;});
+}
+// The primary catalog is paged first; the secondary is queried after the last
+// primary page, so an alternative never displaces a known primary result.
+function mergedSearchPage(v,ticket,onPage,onDone,onError){
+  var state=v.mergeState||(v.mergeState={phase:'primary',primary:1,alternative:1});
+  function next(){
+    if(!valid(ticket))return;
+    if(state.phase==='done'){onDone();return;}
+    var secondary=state.phase==='alternative';
+    if(secondary&&!netflixMerged()){state.phase='done';onDone();return;}
+    var page=secondary?state.alternative:state.primary;
+    var args={provider:secondary?'':provider,q:v.query,page:page};
+    if(secondary)args.catalogPlugin=NETFLIX_ALT_ID;
+    var origin={path:'/search',args:args};
+    catalogPage(origin.path,args,ticket,function(r){
+      if(!valid(ticket))return;
+      if(r.error){onError(r.error,secondary);return;}
+      var items=uniqueMergedItems(r.items.filter(function(item){return visibleCatalogItem(item,null);}),v.results);
+      if(secondary){state.alternative++;if(!r.more||!r.items.length)state.phase='done';}
+      else{state.primary++;if(!r.more||!r.items.length)state.phase='alternative';}
+      v.more=state.phase!=='done';
+      onPage({items:items,origin:origin});
+      if(!secondary&&state.phase==='alternative')next();else onDone();
+    },true);
+  }
+  next();
+}
 function renderSearch() {
   if(view.query){add(scroller,'h2','rk-heading',view.query);renderResults();}
   else focus(keyed('query'));
@@ -909,6 +952,22 @@ function renderResults() {
     var page = v.lastPage+1, origin = v.query ? {path:'/search', args:{provider:provider,q:v.query,page:page}} : catalogOrigin(v.section,page);
     loading = true; var startKey=v.key, startFocus=d.activeElement;
     tail.textContent = ''; message(tail,'İçerikler yükleniyor…'); rows = null;
+    if(mergedNetflixSearch(v)){
+      var firstMerged=null;
+      mergedSearchPage(v,ticket,function(result){
+        v.results.push(result);v.lastPage++;var first=append(result);if(!firstMerged&&first)firstMerged=first;
+        tail.textContent='';message(tail,'Diğer sonuçlar kontrol ediliyor…');scheduleLayout();
+      },function(){
+        loading=false;footer();
+        if(d.activeElement===keyed('query')||(w.SakaDeviceKeyboard&&w.SakaDeviceKeyboard.active()))restoreCard=false;
+        else if((advance||restoreCard)&&firstMerged&&(v.key===startKey||!root.contains(d.activeElement)||d.activeElement===startFocus)){restoreCard=false;focus(firstMerged);}
+        scheduleLayout();
+      },function(text,secondary){
+        loading=false;v.more=true;tail.textContent='';
+        var again=retry(tail,'retry-list',(secondary?'Alternatif katalog: ':'Ana katalog: ')+text,function(){fetchPage(advance);});
+        rows=null;if(advance||!root.contains(d.activeElement))focus(again);
+      });return;
+    }
     catalogPage(origin.path,origin.args,ticket,function (r) {
       loading = false; var wanted = v.key; tail.textContent = '';
       if (r.error) {
@@ -926,6 +985,7 @@ function renderResults() {
       scheduleLayout();
     },true);
   }
+  if(plugin.id===TV_SOURCE_ID&&!netflixMerged())v.results=v.results.filter(function(r){return !(r.origin&&r.origin.args&&r.origin.args.catalogPlugin===NETFLIX_ALT_ID);});
   v.results.forEach(append);
   if (!v.lastPage) fetchPage(false); else footer();
 }

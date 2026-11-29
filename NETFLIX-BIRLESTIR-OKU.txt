@@ -1,0 +1,16 @@
+SakaTV - Tek Netflix / iki katalog
+Son Kanal Logo ve Bilgi FIX uzerine uygulanir.
+
+Ana kaynak: RecTVBC. Alternatif: HdFilmCehennemi2.
+Her ikisi mevcut PHP panelinde aktifken tek Netflix satiri gorunur; alternatif satir gizlenir.
+Arama once ana katalogda yapilir. Ana katalog sayfalari bitince alternatif katalogda arama yapilir; ayni normalize edilmis baslik ve tur tekrar eklenmez. Birden fazla ana sonuc sayfasi varsa Daha fazla goster ile devam edilir. Yil bilgisi baslikta farkliysa iki eser ayrilir. Farkli basliklarla kayitli ayni eseri her zaman otomatik tespit edemeyebilir.
+Oneriler ve son izlenenler mevcut ana katalog arayuzunde kalir. Alternatifin bulunmasi yetkili kaynaklarin mevcut oynatma zincirinden gecmesine baglidir.
+Motor, alternatif arama ve detay/oynatma icin kaynak kimligini gecici olarak secer ve sonra ana kaynaga doner; aktif/pasif denetimleri ve medya guvenlik kontrolleri korunur.
+PHP dosyasi degismez; mevcut sifre ve panel ayarlari korunur. Her iki eklenti aktif olmalidir.
+
+Codespaces terminal:
+unzip -o SakaTV_Netflix_Birlestir_Patch.zip && git add diagnostic/SakaLocalBridge.kt diagnostic/saka-rectv-embedded.js NETFLIX-BIRLESTIR-OKU.txt && git commit -m "Netflix katalog birlestirme" && git push origin main
+
+Actions: build-media-diagnostic.yml -> Run workflow.
+Onceki overlay.py, PHP, workflow, eklenti dosyalari ve oynatici kodlari degistirilmez.
+Kontroller: Node JS syntax; kaynak grubu, dedup, alternatif arama, sayfalama, yeniden deneme ve iptal birim testleri; Kotlin ayri kapsam yonlendirme testi (mock). Android derlemesi ve cihaz testi yapilmadi.

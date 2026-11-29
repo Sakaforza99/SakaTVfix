@@ -1,0 +1,7 @@
+SakaTV - YouTube Premium grup görünümü
+Son Netflix Premium Logo yamasına dayanır. Yalnızca YouTube grup satırının simgesi ve yazı boyutu büyütüldü. PHP, motor ve diğer kaynak dosyaları değiştirilmedi.
+
+Codespaces terminali:
+unzip -o SakaTV_YouTube_Premium_Logo_Patch.zip && git add diagnostic/saka-rectv-embedded.js YOUTUBE-LOGO-OKU.txt && git commit -m "YouTube Premium Logo" && git push origin main
+
+Actions: build-media-diagnostic.yml > Run workflow.

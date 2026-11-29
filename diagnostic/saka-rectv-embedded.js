@@ -11,6 +11,29 @@ var rowLookup = null, resizeFrame = 0, pendingFocusKey = "";
 var choicePanel = null, playerList = null, exitToGroups = false, headSearch, homeTV = false;
 var browseMemory=null, reopenPlugin=false, groupReturn=null, searchTimer=0;
 var providerHints=Object.create(null);
+var clownConfigKnown=false, clownSelection=null, clownRequest='', clownSent='', clownBusy='', clownRetryAt=0;
+function clownMode(){return !!plugin&&plugin.id==='ClownIPTVProvider';}
+function clownSections(){return sections.filter(function(s){return typeof s.name==='string'&&s.name.trim()&&(clownSelection===null||clownSelection.indexOf(s.name.trim())>=0);});}
+function clownList(v){return !!v&&v.type==='list'&&clownMode();}
+function clownFilter(){
+  if(!open||!clownMode()||!view)return;
+  var q=fold(view.draft||'').trim();
+  each(scroller.querySelectorAll('[data-clown-filter]'),function(n){n.hidden=!!q&&fold(n.getAttribute('data-clown-filter')).indexOf(q)<0;n.style.display=n.hidden?'none':'';});
+  rows=null;rowLookup=null;
+}
+function sendClownGroups(){
+  var token=clownRequest;
+  if(!clownMode()||!provider||!sections.length||!token||clownSent===token||clownBusy||Date.now()<clownRetryAt||!w.fetch)return;
+  var names=sections.map(function(s){return String(s.name||'').trim();}).filter(function(n,i,a){return n&&n.length<=120&&a.indexOf(n)===i;}).slice(0,500);
+  if(!names.length)return;
+  clownBusy=token;
+  var controller=typeof w.AbortController==='function'?new w.AbortController():null;
+  var timer=w.setTimeout(function(){if(controller)controller.abort();},10000);
+  var opts={method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token,names:names})};if(controller)opts.signal=controller.signal;
+  w.fetch(PANEL_URL+'?clown_snapshot=1',opts).then(function(r){if(r.status===409){clownSent=token;return;}if(!r.ok)throw Error('HTTP '+r.status);return r.json().then(function(x){if(!x.ok)throw Error('Snapshot failed');clownSent=token;});}).catch(function(){clownRetryAt=Date.now()+30000;}).then(function(){w.clearTimeout(timer);clownBusy='';});
+}
+function clownBackGroup(){if(!clownMode()||!view||view.type!=='list')return false;var h=trail.filter(function(v){return v.type==='home';})[0]||make('home');trail=[];display(h);return true;}
+
 var TV_ID='__saka_live_tv', TV_SOURCE_ID='RecTVBC', tvGroup={id:TV_ID,name:'TV'}, tvHome=null;
 // Set true to restore the separate legacy Netflix catalog.
 w.SakaLegacyNetflixEnabled = false;
@@ -34,6 +57,12 @@ function loadPanelPresentation(){
     var positionChanged=pos!==tvGroupPosition;tvGroupPosition=pos;
     snapshotRequest=typeof data.tvChannelRequest==='string'&&/^[a-f0-9]{32}$/.test(data.tvChannelRequest)?data.tvChannelRequest:'';
     panelPresentation=next;tvOrder=order;
+    var selected=Array.isArray(data.clownGroups)?data.clownGroups.filter(function(n){return typeof n==='string'&&n.length<=120;}).slice(0,500):null;
+    var clownChanged=!clownConfigKnown||JSON.stringify(selected)!==JSON.stringify(clownSelection);clownSelection=selected;clownConfigKnown=true;
+    clownRequest=typeof data.clownGroupRequest==='string'&&/^[a-f0-9]{32}$/.test(data.clownGroupRequest)?data.clownGroupRequest:'';
+    sendClownGroups();
+    if(clownChanged&&open&&clownMode()&&view&&!dialog){if(view.type==='home')display(view);else if(view.type==='list'&&!clownSections().some(function(s){return s.index===view.section.index;})){trail=[];display(make('home'));}}
+
     if(orderChanged){tvRanks=Object.create(null);order.forEach(function(n,i){var k=fold(n.trim());if(tvRanks[k]===undefined)tvRanks[k]=i;});if(open&&tvMode()&&view&&view.type==='tv'&&!dialog)drawTVList(view);}
     if(changed||positionChanged)w.dispatchEvent(new Event('saka-plugin-selection'));
     maybeSendSnapshot(tvHome);
@@ -366,12 +395,14 @@ function showHeader() {
   if (groupsLoaded()) {
     var v=view, form=line(add(headSearch,'form','rk-search')), input=add(form,'input');
     input.type='search';input.maxLength=120;input.autocomplete='off';input.value=v.draft||v.query||'';
-    input.placeholder=plugin.id==='CricifyProvider'?'Maç ara':(tvMode()||daddyLive())?'Kanal ara':'Film veya dizi ara';input.setAttribute('aria-label',input.placeholder);input.setAttribute('data-rk-key','query');input.setAttribute('enterkeyhint','search');
+    input.placeholder=clownMode()?(view.type==='home'?'Grup ara':'Yüklenen kanallarda ara'):plugin.id==='CricifyProvider'?'Maç ara':(tvMode()||daddyLive())?'Kanal ara':'Film veya dizi ara';input.setAttribute('aria-label',input.placeholder);input.setAttribute('data-rk-key','query');input.setAttribute('enterkeyhint','search');
     function search(submit){
       if(!open||!root.contains(input))return;
       var q=input.value.trim();w.clearTimeout(searchTimer);searchTimer=0;
       if(submit)input.blur();
       if(tvMode()){view.query=q;view.draft=input.value;view.key='query';drawTVList(view);if(submit)focus(scroller.querySelector('.rk-result-row')||input);return;}
+      if(clownMode()){view.draft=input.value;clownFilter();if(submit)focus(scroller.querySelector('[data-clown-filter]:not([hidden]) button')||input);return;}
+
       if(!q){if(view.type==='search')updateSearchView(input,'');return;}
       if(!submit&&q.length<2)return;
       if(view.type==='search'&&view.query===q){if(submit)focus(scroller.querySelector('.rk-result-row')||input);return;}
@@ -381,7 +412,7 @@ function showHeader() {
       var q=input.value.trim();
       // Immediately invalidate in-flight results from older queries, but preserve the keyboard DOM.
       if(view.type==='search'&&view.query!==q){cancelViewWork();view.query='';view.results=[];view.lastPage=0;view.more=false;scroller.textContent='';rows=null;rowLookup=null;}
-      if(tvMode()||!q){search(false);return;}
+      if(tvMode()||clownMode()||!q){search(false);return;}
       if(q.length>=2)searchTimer=w.setTimeout(function(){search(false);},330);
     }
     input.addEventListener('input',function(e){if(!e.isComposing)edited();});input.addEventListener('compositionend',edited);
@@ -496,7 +527,7 @@ function begin(id) {
   if (!selected) return;
   groupReturn=null; exitToGroups = false; reopenPlugin=true;
   if(id===TV_ID){if(!tvMode()){browseMemory=null;clearData();plugin=tvGroup;provider='';providers=[];if(tvHome&&Date.now()-tvHome.created>180000)tvHome=null;}trail=[];enterLayer();display(tvHome||newTV());return;}
-  if (plugin && plugin.id === id && provider && sections.length) { trail=[];enterLayer();display(make('home'));return; }
+  if (plugin && plugin.id === id && provider && sections.length) { trail=[];enterLayer();display(make('home'));if(clownMode()){loadPanelPresentation();sendClownGroups();}return; }
   browseMemory=null;
   removeChoicePanel();
   plugin = selected; providers = []; provider = ''; clearData();
@@ -517,7 +548,7 @@ function boot() {
         // Keep its native index so getMainPage can return the actual event catalog.
         return plugin.id==='CricifyProvider' && !String(s.name||'').trim() ? {index:s.index,name:'Canlı maçlar',dynamicHome:true} : s;
       });
-      display(make('home'));
+      display(make('home'));if(clownMode()){loadPanelPresentation();sendClownGroups();}
     },true);
   }
   request('/status',{plugin:plugin.id},ticket,function (r) {
@@ -559,6 +590,15 @@ function readEpisodeHistory(){try{var a=JSON.parse(setting('episodeHistory','[]'
 function lastEpisode(item,entries){var key=titleIdentity(item),h=readEpisodeHistory().filter(function(x){return x.title===key;})[0];if(!h)return -1;return entries.findIndex(function(ep){return episodeIdentity(item,ep,false,entries)===h.episode;});}
 function rememberEpisode(item,ep,entries){var key=titleIdentity(item),a=readEpisodeHistory().filter(function(x){return x.title!==key;});a.unshift({title:key,episode:episodeIdentity(item,ep,false,entries)});saveSetting('episodeHistory',JSON.stringify(a.slice(0,150)));}
 function renderHome() {
+  if(clownMode()){
+    add(scroller,'h2','rk-heading','Kanal grupları');
+    if(!clownConfigKnown){message(scroller,'Grup ayarları sunucudan alınıyor…');var loadingRow=line(add(scroller,'div','rk-options'));button(loadingRow,'clown-retry','Yeniden dene',loadPanelPresentation,'rk-option');return;}
+    var groups=clownSections();
+    if(!groups.length){message(scroller,'Gösterilecek grup yok. Yönetim panelindeki ClownIPTV grup seçimini kontrol edin.');return;}
+    var list=add(scroller,'div','rk-results-list'),frag=d.createDocumentFragment();
+    groups.forEach(function(s,i){var b=resultRow(frag,'clown-group-'+s.index,{id:String(s.index),title:s.name,kind:'Live'},s,null,i,function(){openSection(s);});b.parentNode.setAttribute('data-clown-filter',s.name);});
+    list.appendChild(frag);clownFilter();return;
+  }
   var v = view, ticket = version, shelves = homeSections();scroller.classList.add('sf-home');
   if(plugin.id==='CricifyProvider' && shelves.length===1 && shelves[0].dynamicHome){
     v.section=shelves[0];add(scroller,'h2','rk-heading',v.section.name);renderResults();return;
@@ -820,7 +860,7 @@ function renderExplore() {
 }
 function renderList() {
   var v = view, opts = choices(v.tab);
-  if (opts.length > 1) {
+  if (!clownMode() && opts.length > 1) {
     var chips = line(add(scroller,'div','rk-chips'),'strip'); chips.setAttribute('data-rk-strip','filters');
     opts.forEach(function (s) {
       var key = 'filter-'+s.index;
@@ -831,6 +871,7 @@ function renderList() {
       pressed(b,s.index === v.section.index);
     });
   }
+  if(clownMode()){var lineNode=line(add(scroller,'div','rk-options'));button(lineNode,'clown-back','‹ Kanal grupları',clownBackGroup,'rk-option');}
   add(scroller,'h2','rk-heading',v.section.name);
   renderResults();
 }
@@ -844,8 +885,8 @@ function renderResults() {
   function append(result) {
     var start = grid.children.length;
     var frag=d.createDocumentFragment();
-    result.items.forEach(function (item,i) { resultRow(frag,'item-'+(i+start),item,v.section,result.origin,i+start); });
-    grid.appendChild(frag);
+    result.items.forEach(function (item,i) { var row=resultRow(frag,'item-'+(i+start),item,v.section,result.origin,i+start);if(clownMode()){row.parentNode.setAttribute('data-clown-filter',String(item.title||item.name||''));if(sameStream()&&returnStream.item.id===item.id)row.setAttribute('aria-current','true');} });
+    grid.appendChild(frag);if(clownMode())clownFilter();
     return grid.children[start]&&grid.children[start].firstChild;
   }
   function footer() {
@@ -1166,18 +1207,20 @@ function showRecommendations(){
   if(!open)return;var home=tvMode()?(tvHome||newTV()):view&&view.type==='home'?view:trail.filter(function(v){return v.type==='home';})[0]||make('home');trail=[];playerList=null;display(home);
 }
 function returnToPlaying(){
+  if(open&&clownMode()){closeChoicesToPlayer();return true;}
   if(open && !tvMode() && !choiceView(view) && sameStream()){resumeCatalog(true);return true;}
   closeChoicesToPlayer();return true;
 }
 function closeMenuByBack(){
   if(dialog){back();return;}
+  if(clownBackGroup())return;
   closeChoicesToPlayer();
   if(typeof w.sakaCancelExit==='function')w.sakaCancelExit();
 }
 function returnFromGroups(){
   if(open || !w.bNavOpened || !w.bGroupsOpened || !groupReturn || !plugin || !reopenPlugin || groupReturn.id!==plugin.id)return false;
   var saved=groupReturn;groupReturn=null;
-  trail=saved.trail.slice();enterLayer();display(saved.view);return true;
+  trail=saved.trail.slice();enterLayer();if(clownList(saved.view)&&!clownSections().some(function(s){return s.index===saved.view.section.index;})){trail=[];display(make('home'));}else display(saved.view);return true;
 }
 function panelBack(toPlayer,towardGroups) {
   if(toPlayer && returnFromGroups())return true;
@@ -1240,6 +1283,9 @@ function play(stream, item, ep, live) {
       from.recheck = true;
       if (!live && parents.length && parents[parents.length-1].type === 'episodes') {var sourceView=from;from=parents.pop();from.alternatives={ep:ep,entries:sourceView.entries,fetched:sourceView.fetched};}
     }
+    if(live&&clownMode()&&from.type!=='list'){
+      for(var j=parents.length-1;j>=0;j--){if(parents[j].type==='list'){from=parents[j];parents=parents.slice(0,j);break;}}
+    }
     returnStream = {url:stream.url,plugin:plugin.id,name:plugin.name,item:item,ep:ep,source:stream,view:from,
       trail:parents,index:from.index,y:from.y};
     reopenPlugin=true;
@@ -1247,6 +1293,9 @@ function play(stream, item, ep, live) {
       var idx=from.entries.findIndex(function(e){return e.id===ep.id;});if(idx>=0){from.index=idx;returnStream.index=idx;}
       trail=parents;playerList=from;display(from);
       if(choicePanel){returnStream.y=choicePanel.host.scrollTop;from.y=returnStream.y;}
+    }else if(live&&clownList(from)){
+      trail=parents;display(from);returnStream.y=from.y;
+      var activeClown=keyed(from.key);if(activeClown){activeClown.setAttribute('aria-current','true');focus(activeClown);}
     }else if(live&&tvMode()&&from.type==='tv'&&phoneDock()){
       // Portrait has a permanent channel dock. Do not expose the old IPTV UL.
       // Resume only the unfinished scan; retain the existing rows, search and scroll.
@@ -1259,7 +1308,7 @@ function play(stream, item, ep, live) {
       if(choiceView(from)&&phoneDock())renderChoices(from,false);
     }
     // The native channel-name OSD clears nav even for plugin streams.
-    if(live&&w.showChannelName&&!(tvMode()&&phoneDock()&&open))w.showChannelName('rectv');
+    if(live&&w.showChannelName&&!(open&&(clownMode()||tvMode()&&phoneDock())))w.showChannelName('rectv');
   } catch (error) {
     showSheet(item.title,'Oynatıcı açılamadı. '+error.message,function () { loadStreams(item,ep,live,view.section,view.origin,view.type==='sources'?view:null,stream); });
   }
@@ -1272,6 +1321,7 @@ function resumeCatalog(fromPlayer) {
   if (!sameStream()) return;
   var saved=returnStream;
   trail=saved.trail.slice(); saved.view.index=saved.index; saved.view.y=saved.y;
+  if(clownList(saved.view)&&!clownSections().some(function(s){return s.index===saved.view.section.index;})){trail=[];enterLayer();display(make('home'));return;}
   if(fromPlayer) exitToGroups=false;
   playerList=fromPlayer && choiceView(saved.view) ? saved.view : null;
   enterLayer(); display(saved.view);
@@ -1281,6 +1331,7 @@ function canShowGroups() {
 }
 function showGroups() {
   if (!canShowGroups()) return;
+  if(clownBackGroup())return;
   snap();groupReturn={id:plugin.id,view:view,trail:trail.slice()};
   leaveLayer(true);
   w.sakaShowRekTVGroups(plugin.id);
@@ -1293,7 +1344,7 @@ function openPlayingList() {
   if(tvMode()){trail=[];enterLayer();display(tvHome||newTV());return true;}
   if(sameStream()){resumeCatalog(true);return true;}
   if(browseMemory&&browseMemory.id===plugin.id&&provider&&sections.length){
-    trail=browseMemory.trail.slice();enterLayer();display(browseMemory.view);return true;
+    trail=browseMemory.trail.slice();enterLayer();if(clownList(browseMemory.view)&&!clownSections().some(function(s){return s.index===browseMemory.view.section.index;})){trail=[];display(make('home'));}else display(browseMemory.view);return true;
   }
   begin(plugin.id);return open;
 }
@@ -1436,7 +1487,7 @@ function resizeCatalog(){
     var portrait=phoneDock(),becamePortrait=portrait&&!lastPhonePortrait;lastPhonePortrait=portrait;
     if (choicePanel && !open && !portrait) removeChoicePanel();
     if (!open) {
-      if(becamePortrait&&reopenPlugin&&tvMode()&&sameStream()&&enabledGroup(TV_ID)&&!w.bGroupsOpened&&!w.bChannelSettingsOpened&&!w.bSettingsOpened&&!w.bModalOpened&&!w.bConfirmBoxOpened&&!d.body.classList.contains('st-menu-open')&&!d.body.classList.contains('st-search-open')&&!d.body.classList.contains('spt-live-search'))openPlayingList();
+      if(becamePortrait&&reopenPlugin&&(tvMode()||clownMode())&&sameStream()&&enabledGroup(plugin.id)&&!w.bGroupsOpened&&!w.bChannelSettingsOpened&&!w.bSettingsOpened&&!w.bModalOpened&&!w.bConfirmBoxOpened&&!d.body.classList.contains('st-menu-open')&&!d.body.classList.contains('st-search-open')&&!d.body.classList.contains('spt-live-search'))openPlayingList();
       return;
     }
     if (choicePanel && !dialog) { selectChoice(view.index,true); return; }

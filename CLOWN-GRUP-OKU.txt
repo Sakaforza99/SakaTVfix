@@ -1,0 +1,8 @@
+SakaTV — ClownIPTV grup yönetimi
+Son Hızlı Yayın yaması üzerine uygulanır; mevcut Kotlin motoru ve build-media-diagnostic.yml değişmez.
+1. eklenti_panel_clown.php dosyasını sunucudaki mevcut eklenti_panel.php adresinde eski dosyanın yerine yükleyin (önce yedekleyin). Aynı dosya adı ve konum eski ayarları korur.
+2. ZIP'i Codespaces'e yükleyin. Terminal:
+   unzip -o SakaTV_Clown_Grup_Patch.zip && git add diagnostic/saka-rectv-embedded.js CLOWN-GRUP-OKU.txt && git commit -m "ClownIPTV grup yonetimi" && git push origin main
+3. Mevcut build-media-diagnostic.yml workflow'unu çalıştırıp APK'yı imzalayın.
+4. PHP panelinde ClownIPTVProvider aktif olsun; ClownIPTV gruplarını getir'e basın. APK'da ClownIPTV'ye girin; ardından PHP'de Listeyi yenile'ye basın. Grup adları taslak olarak gelir. Seçimleri işaretleyin ve Tüm ayarları kaydet'e basın.
+Seçimler tüm uyumlu APK'lara aynı API üzerinden gelir. Tümü modu varsayılandır; seçili modunda yeni kategoriler otomatik açılmaz. Yerel arama yüklenen kanallar içinde yapılır. Sunucuya medya bağlantıları gönderilmez. Android derlemesi ve gerçek yayın testi yapılmadı; PHP HTTP ve Chromium mock testleri başarılı.

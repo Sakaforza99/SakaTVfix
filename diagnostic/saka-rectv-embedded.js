@@ -11,6 +11,7 @@ var rowLookup = null, resizeFrame = 0, pendingFocusKey = "";
 var choicePanel = null, playerList = null, exitToGroups = false, headSearch, homeTV = false;
 var browseMemory=null, reopenPlugin=false, groupReturn=null, searchTimer=0;
 var zapPending=null, autoLiveDock=false, liveTouch=null;
+var pluginCover=null,pluginCoverTimer=0,pluginCoverChannel=null,portraitInfo=null,portraitInfoTimer=0;
 var providerHints=Object.create(null);
 var clownConfigKnown=false, clownSelection=null, clownRequest='', clownSent='', clownBusy='', clownRetryAt=0;
 function clownMode(){return !!plugin&&plugin.id==='ClownIPTVProvider';}
@@ -1254,6 +1255,53 @@ function panelKey(k,reverse) {
   }
   selectChoice(i,true);
 }
+function pluginLiveInfo(){
+  var c=w.aCurrentChannel;return c&&!c.isVod&&c.sakaPluginLive?c.sakaPluginLive:null;
+}
+function liveInfoFor(from,item,ep){
+  var list=liveRows(from),at=list.findIndex(function(row){return row.key===from.key&&row.item.id===item.id;});
+  if(at<0)at=list.findIndex(function(row){return row.item.id===item.id&&row.item.title===item.title;});
+  function label(row,n){return row?(n+1)+'. '+String(row.item.title||row.item.name||''):'';}
+  return {group:displayName(plugin),name:String(item.title||ep.title||''),number:at<0?'':String(at+1),prev:at>0?label(list[at-1],at-1):'',next:at>=0&&at+1<list.length?label(list[at+1],at+1):''};
+}
+function safeLiveLogo(url){return /^https?:\/\//i.test(String(url||''))?String(url):'';}
+function liveLogoNode(url,style){
+  var img=d.createElement('img');img.alt='';img.decoding='async';img.style.cssText=style;img.style.visibility='hidden';
+  img.onload=function(){img.style.visibility='visible';};img.onerror=function(){img.style.display='none';};
+  if(url){try{img.src=w.SakaLogo&&w.SakaLogo.url?w.SakaLogo.url(url):url;}catch(ignore){img.style.display='none';}}else img.style.display='none';
+  return img;
+}
+function fitPluginCover(){
+  var player=d.getElementById('player');if(!player)return;
+  var r=player.getBoundingClientRect();
+  if(pluginCover){var q=phoneDock()?r:{left:0,top:0,width:w.innerWidth,height:w.innerHeight};pluginCover.style.left=q.left+'px';pluginCover.style.top=q.top+'px';pluginCover.style.width=q.width+'px';pluginCover.style.height=q.height+'px';}
+  if(portraitInfo){portraitInfo.style.left=(r.left+8)+'px';portraitInfo.style.top=Math.max(r.top,r.bottom-58)+'px';portraitInfo.style.width=Math.max(0,r.width-16)+'px';}
+}
+function hidePluginCover(){w.clearTimeout(pluginCoverTimer);pluginCoverTimer=0;pluginCoverChannel=null;if(pluginCover){pluginCover.remove();pluginCover=null;}}
+function hidePortraitLiveInfo(){w.clearTimeout(portraitInfoTimer);portraitInfoTimer=0;if(portraitInfo){portraitInfo.remove();portraitInfo=null;}}
+function showPluginCover(channel){
+  hidePluginCover();if(!channel||!d.body)return;
+  var box=d.createElement('div');box.id='saka-plugin-live-cover';box.setAttribute('role','status');box.style.cssText='position:fixed;z-index:19;background:#111b2b;color:#eef5ff;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:none;text-align:center;overflow:hidden;box-sizing:border-box';
+  var logo=safeLiveLogo(channel.logo),img=liveLogoNode(logo,'display:block;max-width:42%;max-height:38%;width:auto;height:auto;object-fit:contain');box.appendChild(img);
+  var fallback=d.createElement('div');fallback.textContent=channel.name||'Kanal';fallback.style.cssText='font:600 clamp(15px,2.6vw,26px)/1.4 Arial,sans-serif;padding:8px 12px;max-width:85%;overflow-wrap:anywhere';box.appendChild(fallback);
+  if(logo){img.onload=function(){img.style.visibility='visible';fallback.style.display='none';};img.onerror=function(){img.style.display='none';fallback.style.display='block';};if(img.complete&&img.naturalWidth>0)img.onload();}
+  var status=d.createElement('div');status.textContent='Yayın açılıyor…';status.style.cssText='font:14px/1.4 Arial,sans-serif;color:#b9cde5;margin-top:8px';box.appendChild(status);
+  pluginCover=box;pluginCoverChannel=channel;d.body.appendChild(box);fitPluginCover();pluginCoverTimer=w.setTimeout(hidePluginCover,120000);
+}
+function showPortraitLiveInfo(){
+  var c=w.aCurrentChannel;if(!pluginLiveInfo()||!phoneDock()||!d.body)return false;
+  hidePortraitLiveInfo();var box=d.createElement('div');box.id='saka-plugin-portrait-info';box.setAttribute('role','status');box.style.cssText='position:fixed;z-index:30;box-sizing:border-box;min-height:46px;max-height:58px;padding:7px 12px;display:flex;align-items:center;gap:10px;background:rgba(17,27,43,.88);border:1px solid rgba(121,176,224,.32);border-radius:10px;color:#fff;pointer-events:none;overflow:hidden;font:600 15px/1.2 Arial,sans-serif';
+  box.appendChild(liveLogoNode(safeLiveLogo(c.logo),'width:38px;height:34px;object-fit:contain;flex:0 0 38px'));
+  var title=d.createElement('span');title.textContent=c.name||'Kanal';title.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0';box.appendChild(title);portraitInfo=box;d.body.appendChild(box);fitPluginCover();
+  var seconds=w.SakaTemplateSettings?Number(w.SakaTemplateSettings.get('osd')):3;portraitInfoTimer=w.setTimeout(hidePortraitLiveInfo,(isFinite(seconds)&&seconds>0?Math.min(seconds,60):3)*1000);return true;
+}
+function installLiveInfoHooks(){
+  function wrap(name,after){var old=w[name];if(typeof old!=='function'||old.sakaPluginLiveInfo)return;var fn=function(){return after(old,this,arguments);};fn.sakaPluginLiveInfo=true;w[name]=fn;}
+  wrap('channelPlayingCallback',function(old,ctx,args){var c=pluginCoverChannel,active=c&&c===w.aCurrentChannel;var result=old.apply(ctx,args);if(active&&pluginCoverChannel===c&&c===w.aCurrentChannel){hidePluginCover();if(phoneDock()){if(!dialog&&!blockedZap()&&(!open||liveSession()&&view===returnStream.view))showPortraitLiveInfo();}else if(!open&&!w.bNavOpened&&!blockedZap()&&w.showChannelName)w.showChannelName('rectv');}return result;});
+  wrap('showChannelError',function(old,ctx,args){hidePluginCover();hidePortraitLiveInfo();return old.apply(ctx,args);});
+  wrap('stopStream',function(old,ctx,args){hidePluginCover();hidePortraitLiveInfo();return old.apply(ctx,args);});
+  wrap('hideChannelName',function(old,ctx,args){hidePortraitLiveInfo();return old.apply(ctx,args);});
+}
 function mediaOriginHeaders(stream) {
   var origin=String(stream.origin||'');
   if(!origin)return '';
@@ -1266,7 +1314,7 @@ function play(stream, item, ep, live) {
   try {
     var bridge = w.m3uConnector;
     if (!bridge || typeof bridge.loadVideo !== 'function') throw new Error('Oynatıcıya ulaşılamadı.');
-    var title = ep.title || item.title, logo = item.poster || '';
+    var title = live?(item.title||ep.title):(ep.title||item.title), logo = live?safeLiveLogo(item.poster):item.poster||'';
     var extraHeaders=mediaOriginHeaders(stream);
     if (w.SakaYoutube) w.SakaYoutube.leave();
     if (w.SakaFilm) w.SakaFilm.leave();
@@ -1280,12 +1328,14 @@ function play(stream, item, ep, live) {
     var stable=!live?episodeIdentity(item,ep,false,episodeView&&episodeView.entries):'';
     w.aCurrentChannel = {url:stream.url,name:title,group:plugin.name,logo:logo,isVod:!live,ua:stream.agent||'',ref:stream.referer||'',headers:extraHeaders};
     if(stable)w.aCurrentChannel.sakaPluginKey=stable;
+    if(live)w.aCurrentChannel.sakaPluginLive={group:displayName(plugin),name:title,number:'',prev:'',next:''};
     w.sCurrentChannelName = title; w.sCurrentChannelGroup = plugin.name; w.sCurrentChannelLogo = logo;
     w.sCurrentVideoEngine = stream.type === 'M3U8' ? 'hls' : 'mp4';
     if (typeof bridge.setLivePlayback === 'function') bridge.setLivePlayback(!!live);
     if (typeof bridge.setChannelCustomData === 'function') bridge.setChannelCustomData(stream.agent || '',stream.referer || '',extraHeaders);
     if(!live&&w.SakaFilmResume)w.SakaFilmResume.prepareLoad(stream.url,true);
     else if(typeof bridge.setVodResumeHold==='function')bridge.setVodResumeHold('');
+    if(live){installLiveInfoHooks();showPluginCover(w.aCurrentChannel);}
     bridge.loadVideo(stream.url,title,plugin.name,logo);
     w.bPlaying = true; if(!live)rememberRecent(item,view.section,view.origin); if(!live)rememberEpisode(item,ep,episodeView&&episodeView.entries); snap();
     var from = view, parents = trail.slice(), liveSourceView=live&&(view.type==='sources'?view:view.liveSources&&view.liveSources.item.id===item.id?view.liveSources:null);
@@ -1293,7 +1343,7 @@ function play(stream, item, ep, live) {
       from.recheck = true;
       if (!live && parents.length && parents[parents.length-1].type === 'episodes') {var sourceView=from;from=parents.pop();from.alternatives={ep:ep,entries:sourceView.entries,fetched:sourceView.fetched};}
     }
-    if(live){var saved=liveCatalog(from,parents,item);from=saved.view;parents=saved.trail;}
+    if(live){var saved=liveCatalog(from,parents,item);from=saved.view;parents=saved.trail;w.aCurrentChannel.sakaPluginLive=liveInfoFor(from,item,ep);}
     var wasZapping=!!zapPending;zapPending=null;if(view)view.directLiveStep=false;
     returnStream = {url:stream.url,plugin:plugin.id,name:plugin.name,item:item,ep:ep,source:stream,view:from,live:!!live,
       trail:parents,index:from.index,y:from.y,key:from.key,sources:liveSourceView||null};
@@ -1308,7 +1358,7 @@ function play(stream, item, ep, live) {
     }else if(live&&tvMode()&&from.type==='tv'&&phoneDock()){
       // Portrait has a permanent channel dock. Do not expose the old IPTV UL.
       // Resume only the unfinished scan; retain the existing rows, search and scroll.
-      if(wasZapping){enterLayer();display(from);autoLiveDock=true;return;}
+      if(wasZapping){enterLayer();display(from);autoLiveDock=true;showPortraitLiveInfo();return;}
       closeSheet();autoLiveDock=true; from.scanning=false; from.scanTicket=-1;
       each(from.tvGrid.querySelectorAll('[aria-current]'),function(n){n.removeAttribute('aria-current');});
       var active=keyed(from.key);if(active){active.setAttribute('aria-current','true');focus(active);}
@@ -1319,8 +1369,9 @@ function play(stream, item, ep, live) {
       if(choiceView(from)&&phoneDock())renderChoices(from,false);
     }
     // The native channel-name OSD clears nav even for plugin streams.
-    if(live&&w.showChannelName&&!open)w.showChannelName('rectv');
+    if(live){if(phoneDock())showPortraitLiveInfo();else if(w.showChannelName&&!open)w.showChannelName('rectv');}
   } catch (error) {
+    hidePluginCover();hidePortraitLiveInfo();
     showSheet(item.title,'Oynatıcı açılamadı. '+error.message,function () { loadStreams(item,ep,live,view.section,view.origin,view.type==='sources'?view:null,stream); });
   }
 }
@@ -1517,6 +1568,8 @@ function resizeCatalog(){
   });
 }
 w.addEventListener('resize',resizeCatalog);
+w.addEventListener('resize',function(){if(!phoneDock())hidePortraitLiveInfo();fitPluginCover();});
+w.addEventListener('pagehide',function(){hidePluginCover();hidePortraitLiveInfo();});
 w.addEventListener('orientationchange',resizeCatalog);
 w.addEventListener('blur',function(){inputLatch={};});
 function isLiveList(v){return !!v&&(v.type==='tv'||((v.type==='list'||v.type==='search'||v.type==='home')&&Array.isArray(v.results)&&v.results.length>0));}
@@ -1595,10 +1648,11 @@ function onLiveTouchEnd(e){
 w.addEventListener('touchstart',onLiveTouchStart,{capture:true,passive:true});
 w.addEventListener('touchend',onLiveTouchEnd,{capture:true,passive:false});
 w.addEventListener('touchcancel',function(){liveTouch=null;},{capture:true,passive:true});
-w.addEventListener('click',function(e){var player=d.getElementById('player');if(e.detail&&Date.now()<suppressClickUntil&&liveSession()&&player&&player.contains(e.target))eat(e);},true);
-function bootstrap() { installLiveNavigation();if (w.SakaEmbeddedNative && !nativeKey) w.SakaEmbeddedNative.bootstrap(); }
+w.addEventListener('click',function(e){var player=d.getElementById('player');if(!player||!player.contains(e.target))return;if(e.detail&&Date.now()<suppressClickUntil&&liveSession()){eat(e);return;}if(phoneDock()&&pluginLiveInfo()&&!zapPending&&!dialog&&!blockedZap()&&(!open||liveSession()&&view===returnStream.view)&&!(e.target.closest&&e.target.closest('button,input,select,a,[role=button]'))){showPortraitLiveInfo();eat(e);}},true);
+function bootstrap() { installLiveInfoHooks();installLiveNavigation();if (w.SakaEmbeddedNative && !nativeKey) w.SakaEmbeddedNative.bootstrap(); }
 w.SakaRekTV = {
   syncRows:syncRows, groupRowId:groupRowId, open:begin, openPlayingList:openPlayingList,
+  liveInfo:pluginLiveInfo, showPortraitLiveInfo:showPortraitLiveInfo,
   menuOpen:function(){return open||!!(w.bNavOpened&&w.bGroupsOpened&&groupReturn);},
   closeByBack:function(){if(!open&&!groupReturn)return false;groupReturn=null;closeMenuByBack();return true;},
   forgetBrowse:function(){reopenPlugin=false;browseMemory=null;groupReturn=null;if(open)leaveLayer(true);},

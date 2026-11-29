@@ -1,0 +1,19 @@
+SakaTV - Eklenti Canli Kanal Logo / Bilgi FIX
+
+Son SakaTV_Eklenti_Kanal_Gecis_Patch ustune uygulanir.
+Iki kaynak dosyasi degisir:
+  diagnostic/saka-rectv-embedded.js
+  diagnostic/overlay.py
+Mevcut diagnostic/SakaLocalBridge.kt, CricifyProvider.cs3, inputs, PHP ve derleme workflow'u aynen kalir.
+
+overlay.py derleme sirasinda mevcut host main.js ve saka-epg.js icinde yalnizca canli eklenti OSD kimligini tanitir. Normal IPTV kanal numarasina dokunmaz. Film/dizi kontrolu aynen kalir.
+Yatay: mevcut OSD, kanal degisimi ve OK/dokunma ile gorunur.
+Dikey: bilgi satiri video alaninda kalir, liste kapanmaz.
+Yukleme: kanal logosu, yoksa kanal adi; oynatma hazir veya hata callback'i ile kaldirilir. Callback gelmezse 120 saniyelik emniyet suresi vardir.
+
+Codespaces terminal:
+unzip -o SakaTV_Kanal_Logo_Bilgi_Patch.zip && git add diagnostic/saka-rectv-embedded.js diagnostic/overlay.py KANAL-LOGO-OKU.txt && git commit -m "Kanal logo ve bilgi FIX" && git push origin main
+
+Actions: build-media-diagnostic.yml -> Run workflow.
+PHP degisiklik gerekmez. Gercek Android derlemesi ve cihaz testi bu ortamda yapilmadi.
+Kontroller: JS syntax, onceki kanal gecis regresyon testi, Chromium DOM testi ve host overlay ZIP butunlugu.

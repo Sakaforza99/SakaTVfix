@@ -1,0 +1,5 @@
+SakaTV – Netflix premium grup logosu
+Bu yama son Netflix birleştirme sürümünün diagnostic/saka-rectv-embedded.js dosyasını günceller.
+RecTVBC'nin görünen adı Netflix ise sağlanan kırmızı NETFLIX yazı logosu kullanılır; küçük N ve beyaz ad görsel olarak gizlenir. Erişilebilir ad ve grup kimliği korunur. Başka bir ad seçilirse önceki görünüm kullanılır. Görsel yerel olarak gömülüdür; ek ağ isteği yoktur.
+PHP, Kotlin motoru ve diğer dosyalar değiştirilmez. ZIP'i mevcut Codespaces projesinde açıp yalnızca belirtilen iki dosyayı commit edin. Önceki birleştirme yamasının Kotlin dosyası korunmalıdır.
+Derleme: build-media-diagnostic.yml. JavaScript sözdizimi doğrulandı; Android cihaz görünümü test edilmedi.

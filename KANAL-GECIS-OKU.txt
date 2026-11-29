@@ -1,0 +1,12 @@
+SakaTV — Eklenti kanal geçişi / ClownIPTV
+
+Son Clown grup yamasının üzerine uygulanır. Yalnızca diagnostic/saka-rectv-embedded.js değişir. PHP, Kotlin motoru, Origin desteği ve hızlı yayın yaması değiştirilmez.
+
+Codespaces terminalinde:
+  unzip -o SakaTV_Eklenti_Kanal_Gecis_Patch.zip && git add diagnostic/saka-rectv-embedded.js KANAL-GECIS-OKU.txt && git commit -m "Eklenti kanal gecisi" && git push origin main
+
+Mevcut build-media-diagnostic.yml workflow ile derleyin.
+
+Yatayda canlı kanal seçilince liste kapanır. Dikeyde kanal grubu ve liste korunur. Normal izleme ekranında yukarı/aşağı kumanda tuşları ve mevcut yatay dokunmatik hareketler aynı grubun yüklenmiş kanal sırasını kullanır. Dikey videonun üzerinde dikey kaydırma yalnızca canlı eklenti izlenirken kanal değiştirir; liste kaydırması normal kalır. Bir yayın için birden çok bölüm/kaynak seçeneği varsa mevcut seçim mekanizması saklanır. İlk ve son yüklenen kanal arasında döngü vardır; henüz yüklenmemiş sayfalar için listeyi açıp daha fazla göster seçeneğini kullanın. Bir kaynak isteği sürerken ikinci zap başlatılmaz; geri tuşuyla bekleme iptal edilebilir, fakat devam eden motor ağ işlemi kendi zaman aşımına kadar sürebilir.
+
+Node.js sözdizimi ve sahte oynatıcı/arayüz durum testleri yapıldı. Gerçek Android derlemesi, yayın ve TV kumanda donanımı testi yapılmadı.

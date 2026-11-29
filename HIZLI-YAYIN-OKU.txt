@@ -1,0 +1,5 @@
+SakaTV – Hizli yayin denemesi
+Son calisan Origin uyumlu surum uzerine uygulanir. Mevcut build-media-diagnostic.yml kullanilir.
+DaddyLive canli seciminde ilk uyumlu kaynak geldikten sonra kalan kaynak taramasi kooperatif olarak iptal edilir; ilk kaynak otomatik oynaticiya iletilir. Kaynaklar listesinde "Tum kaynaklari getir" ile tam tarama istenebilir. Diger eklentilerde mevcut kaynak secimi korunur. Guvenlik ve medya basligi kontrolleri degismez.
+Kurulum: unzip -o SakaTV_Hizli_Yayin_Patch.zip && git add diagnostic/SakaLocalBridge.kt diagnostic/saka-rectv-embedded.js HIZLI-YAYIN-OKU.txt && git commit -m "Hizli yayin FIX" && git push origin main
+Android derlemesi ve canli yayin testi yapilmadi. Kotlin coroutine ve JS mock testleri basarili. Gercek sure saglayicinin ilk kaynak yaniti ve iptal destegine baglidir.

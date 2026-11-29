@@ -964,7 +964,8 @@ function loadStreams(item, ep, live, section, origin, refreshing, previous) {
   snap(); cancelViewWork();
   var ticket = version;
   showSheet(ep.title || item.title,'Yayın hazırlanıyor…');
-  request('/play',{id:ep.id},ticket,function (r) {
+  var fastFirst=!!(live && plugin && plugin.id==='DaddyLiveProvider' && !refreshing);
+  request('/play',{id:ep.id,fastFirst:fastFirst?'1':'0'},ticket,function (r) {
     var streams = (Array.isArray(r.streams)?r.streams:[]).filter(function (s) { return s && /^https:\/\//i.test(s.url || ''); });
     if (r.error || !streams.length) {
       var expired = /expired item/i.test(r.error || '');
@@ -976,17 +977,18 @@ function loadStreams(item, ep, live, section, origin, refreshing, previous) {
     }
     if (refreshing) {
       var index = sourceIndex(previous,streams);
-      refreshing.entries=streams; refreshing.recheck=false; refreshing.fetched=Date.now();
+      refreshing.entries=streams; refreshing.partial=!!r.partial; refreshing.recheck=false; refreshing.fetched=Date.now();
       refreshing.index=index<0?0:index; display(refreshing);
       if(index>=0) play(streams[index],item,ep,live);
       return;
     }
     if (!live && view.type==='episodes') { view.alternatives={ep:ep,entries:streams,fetched:Date.now()}; play(streams[0],item,ep,false); return; }
-    if (streams.length === 1) { play(streams[0],item,ep,live); return; }
+    if (streams.length === 1 && !fastFirst) { play(streams[0],item,ep,live); return; }
     var next = make('sources',view.tab);
     next.item = item; next.ep = ep; next.title = item.title || ep.title; next.live = live; next.entries = streams;
-    next.section=section; next.origin=origin; next.fetched=Date.now();
+    next.section=section; next.origin=origin; next.fetched=Date.now(); next.partial=!!r.partial;
     push(next);
+    if(fastFirst)play(streams[0],item,ep,live);
   },true);
 }
 function choiceView(v) { return !!v && (v.type === 'episodes' || v.type === 'sources'); }
@@ -1077,6 +1079,7 @@ function useChoice(index) {
   if (dialog || view!==v) return;
   selectChoice(index,false);
   if(index===-2){
+    if(v.type==='sources'&&v.partial){loadStreams(v.item,v.ep,v.live,v.section,v.origin,v,null);return;}
     var alt=v.alternatives;if(!alt)return;
     var next=make('sources',v.tab);next.item=v.item;next.ep=alt.ep;next.title=v.title;next.live=false;next.entries=alt.entries;next.section=v.section;next.origin=v.origin;next.fetched=alt.fetched;
     push(next);return;
@@ -1149,8 +1152,8 @@ function renderChoices(v,grabFocus) {
       v.entries.findIndex(function(entry){return entry.id===returnStream.ep.id;});
     if(activeIndex>=0){p.active=p.list.children[activeIndex];p.active.classList.add('active');p.active.setAttribute('aria-current','true');}
   }
-  var hasAlt=v.type==='episodes' && v.alternatives && v.alternatives.entries.length>1;
-  if(hasAlt&&!p.sources){p.sources=add(p.head,'button','rk-channel-source','Kaynaklar');p.sources.type='button';p.sources.tabIndex=-1;p.sources.addEventListener('click',function(e){eat(e);useChoice(-2);});}
+  var hasAlt=(v.type==='sources'&&v.partial)||(v.type==='episodes' && v.alternatives && v.alternatives.entries.length>1);
+  if(hasAlt&&!p.sources){p.sources=add(p.head,'button','rk-channel-source',v.partial?'Tüm kaynakları getir':'Kaynaklar');p.sources.type='button';p.sources.tabIndex=-1;p.sources.addEventListener('click',function(e){eat(e);useChoice(-2);});}
   else if(!hasAlt&&p.sources){p.sources.remove();p.sources=null;}
   selectChoice(v.index,grabFocus);
 }

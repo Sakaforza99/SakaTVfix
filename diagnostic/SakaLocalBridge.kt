@@ -6,6 +6,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.appcompat.app.AlertDialog
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -315,36 +319,56 @@ object SakaLocalBridge {
                     val counter = map[key] ?: java.util.concurrent.atomic.AtomicInteger().let { map.putIfAbsent(key, it) ?: it }
                     counter.incrementAndGet()
                 }
-                api.loadLinks(entry.value, false, {}, { link ->
-                    seen.incrementAndGet()
-                    // Direct public/authorized media only. No credentials, verifier, DRM or media relay.
-                    val headers = link.getAllHeaders().mapKeys { it.key.lowercase() }
-                    val ua = headers["user-agent"].orEmpty()
-                    val ref = headers["referer"].orEmpty()
-                    val origin = headers["origin"].orEmpty()
-                    count(formats, link.type.name)
-                    if (link.type !in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8)) count(reasons, "Format")
-                    if (!link.url.startsWith("https://")) count(reasons, "HTTPS")
-                    if (link.audioTracks.isNotEmpty()) count(reasons, "Ek ses")
-                    if (!link.extractorData.isNullOrBlank()) count(reasons, "Ek oynatma verisi")
-                    if (!headers.keys.all { it in mediaHeaderNames }) {
-                        count(reasons, "Ek HTTP basliklari")
-                        // Report only known header names, never header values or custom names.
-                        val known = setOf("accept", "accept-language", "accept-encoding", "cache-control", "pragma", "origin", "cookie", "authorization", "range", "host", "connection", "content-type", "x-requested-with", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform")
-                        headers.keys.filter { it !in mediaHeaderNames }.map { if (it in known) it else "diger" }.distinct().forEach { count(extraHeaderTypes, it) }
+                val fastFirst = q["fastFirst"] == "1"
+                val firstAccepted = CompletableDeferred<Unit>()
+                suspend fun collectLinks() {
+                    api.loadLinks(entry.value, false, {}, { link ->
+                        seen.incrementAndGet()
+                        // Direct public/authorized media only. No credentials, verifier, DRM or media relay.
+                        val headers = link.getAllHeaders().mapKeys { it.key.lowercase() }
+                        val ua = headers["user-agent"].orEmpty()
+                        val ref = headers["referer"].orEmpty()
+                        val origin = headers["origin"].orEmpty()
+                        count(formats, link.type.name)
+                        if (link.type !in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8)) count(reasons, "Format")
+                        if (!link.url.startsWith("https://")) count(reasons, "HTTPS")
+                        if (link.audioTracks.isNotEmpty()) count(reasons, "Ek ses")
+                        if (!link.extractorData.isNullOrBlank()) count(reasons, "Ek oynatma verisi")
+                        if (!headers.keys.all { it in mediaHeaderNames }) {
+                            count(reasons, "Ek HTTP basliklari")
+                            // Report only known header names, never header values or custom names.
+                            val known = setOf("accept", "accept-language", "accept-encoding", "cache-control", "pragma", "origin", "cookie", "authorization", "range", "host", "connection", "content-type", "x-requested-with", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform")
+                            headers.keys.filter { it !in mediaHeaderNames }.map { if (it in known) it else "diger" }.distinct().forEach { count(extraHeaderTypes, it) }
+                        }
+                        if (!headers.values.all { it.length <= 512 && it.all { c -> c.code in 32..126 } }) count(reasons, "Baslik bicimi")
+                        if (ref.isNotEmpty() && !ref.startsWith("https://")) count(reasons, "Referer bicimi")
+                        if (!validMediaOrigin(origin)) count(reasons, "Origin bicimi")
+                        if (link.type in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8) &&
+                            link.url.startsWith("https://") && link.audioTracks.isEmpty() &&
+                            link.extractorData.isNullOrBlank() &&
+                            headers.keys.all { it in mediaHeaderNames } &&
+                            headers.values.all { it.length <= 512 && it.all { c -> c.code in 32..126 } } &&
+                            (ref.isEmpty() || ref.startsWith("https://")) && validMediaOrigin(origin)) {
+                            results.add(JSONObject().put("url", link.url).put("name", link.name).put("type", link.type.name).put("quality", link.quality).put("agent", ua).put("referer", ref).put("origin", origin))
+                            firstAccepted.complete(Unit)
+                        }
+                    })
+                }
+                var partial = false
+                if (fastFirst) {
+                    coroutineScope {
+                        val worker = launch { collectLinks() }
+                        select<Unit> {
+                            worker.onJoin { }
+                            firstAccepted.onAwait {
+                                if (worker.isActive) {
+                                    partial = true
+                                    worker.cancel()
+                                }
+                            }
+                        }
                     }
-                    if (!headers.values.all { it.length <= 512 && it.all { c -> c.code in 32..126 } }) count(reasons, "Baslik bicimi")
-                    if (ref.isNotEmpty() && !ref.startsWith("https://")) count(reasons, "Referer bicimi")
-                    if (!validMediaOrigin(origin)) count(reasons, "Origin bicimi")
-                    if (link.type in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8) &&
-                        link.url.startsWith("https://") && link.audioTracks.isEmpty() &&
-                        link.extractorData.isNullOrBlank() &&
-                        headers.keys.all { it in mediaHeaderNames } &&
-                        headers.values.all { it.length <= 512 && it.all { c -> c.code in 32..126 } } &&
-                        (ref.isEmpty() || ref.startsWith("https://")) && validMediaOrigin(origin)) {
-                        results.add(JSONObject().put("url", link.url).put("name", link.name).put("type", link.type.name).put("quality", link.quality).put("agent", ua).put("referer", ref).put("origin", origin))
-                    }
-                })
+                } else collectLinks()
                 val accepted = synchronized(results) { results.toList() }
                 if (accepted.isEmpty()) {
                     val typesText = formats.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}:${it.value.get()}" }.ifEmpty { "yok" }
@@ -352,7 +376,7 @@ object SakaLocalBridge {
                     val extraText = extraHeaderTypes.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}:${it.value.get()}" }.ifEmpty { "yok" }
                     return JSONObject().put("error", "Medya teshis: kaynak ${seen.get()}; format: $typesText; uyumsuzluk: $reasonsText; baslik turleri: $extraText")
                 }
-                return JSONObject().put("streams", JSONArray(accepted))
+                return JSONObject().put("streams", JSONArray(accepted)).put("partial", partial)
             }
             else -> error("Unsupported endpoint")
         }

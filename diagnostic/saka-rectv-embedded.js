@@ -1016,7 +1016,7 @@ function sourceIndex(source,entries) {
   for (var i=0;i<entries.length;i++) {
     var s=entries[i];
     if (s.name!==source.name || s.quality!==source.quality || s.type!==source.type) continue;
-    if (s.url===source.url && s.agent===source.agent && s.referer===source.referer) return i;
+    if (s.url===source.url && s.agent===source.agent && s.referer===source.referer && (s.origin||'')===(source.origin||'')) return i;
     matched=i; count++;
   }
   return count===1 ? matched : -1;
@@ -1198,11 +1198,20 @@ function panelKey(k,reverse) {
   }
   selectChoice(i,true);
 }
+function mediaOriginHeaders(stream) {
+  var origin=String(stream.origin||'');
+  if(!origin)return '';
+  if(origin.length>512||!/^[\x21-\x7e]+$/.test(origin))throw new Error('Origin biçimi uyumsuz.');
+  var parsed=new URL(origin);
+  if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.pathname!=='/'||parsed.search||parsed.hash||!/^https:\/\/[^/?#]+$/.test(origin))throw new Error('Origin biçimi uyumsuz.');
+  return 'Origin='+encodeURIComponent(origin);
+}
 function play(stream, item, ep, live) {
   try {
     var bridge = w.m3uConnector;
     if (!bridge || typeof bridge.loadVideo !== 'function') throw new Error('Oynatıcıya ulaşılamadı.');
     var title = ep.title || item.title, logo = item.poster || '';
+    var extraHeaders=mediaOriginHeaders(stream);
     if (w.SakaYoutube) w.SakaYoutube.leave();
     if (w.SakaFilm) w.SakaFilm.leave();
     if (w.SakaMultiView && w.SakaMultiView.isActive()) w.SakaMultiView.exit(true);
@@ -1213,12 +1222,12 @@ function play(stream, item, ep, live) {
     w.aSubTitleTracks = []; w.aAudioTracks = []; w.aVideoTracks = []; w.bTrackInfoLoaded = false;
     var episodeView=view.type==='episodes'?view:trail.length&&trail[trail.length-1].type==='episodes'?trail[trail.length-1]:null;
     var stable=!live?episodeIdentity(item,ep,false,episodeView&&episodeView.entries):'';
-    w.aCurrentChannel = {url:stream.url,name:title,group:plugin.name,logo:logo,isVod:!live};
+    w.aCurrentChannel = {url:stream.url,name:title,group:plugin.name,logo:logo,isVod:!live,ua:stream.agent||'',ref:stream.referer||'',headers:extraHeaders};
     if(stable)w.aCurrentChannel.sakaPluginKey=stable;
     w.sCurrentChannelName = title; w.sCurrentChannelGroup = plugin.name; w.sCurrentChannelLogo = logo;
     w.sCurrentVideoEngine = stream.type === 'M3U8' ? 'hls' : 'mp4';
     if (typeof bridge.setLivePlayback === 'function') bridge.setLivePlayback(!!live);
-    if (typeof bridge.setChannelCustomData === 'function') bridge.setChannelCustomData(stream.agent || '',stream.referer || '','');
+    if (typeof bridge.setChannelCustomData === 'function') bridge.setChannelCustomData(stream.agent || '',stream.referer || '',extraHeaders);
     if(!live&&w.SakaFilmResume)w.SakaFilmResume.prepareLoad(stream.url,true);
     else if(typeof bridge.setVodResumeHold==='function')bridge.setVodResumeHold('');
     bridge.loadVideo(stream.url,title,plugin.name,logo);

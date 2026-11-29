@@ -156,6 +156,18 @@ object SakaLocalBridge {
         }
     }
 
+    private val mediaHeaderNames = setOf("user-agent", "referer", "origin")
+    private fun validMediaOrigin(value: String): Boolean {
+        if (value.isEmpty()) return true
+        if (value.length > 512 || value.any { it.code !in 33..126 }) return false
+        return try {
+            val uri = java.net.URI(value)
+            uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.rawUserInfo == null &&
+                uri.rawPath.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null &&
+                (uri.port == -1 || uri.port in 1..65535)
+        } catch (_: Exception) { false }
+    }
+
     private const val PORT = 18765
     private var server: ServerSocket? = null
     private var token = ""
@@ -309,26 +321,28 @@ object SakaLocalBridge {
                     val headers = link.getAllHeaders().mapKeys { it.key.lowercase() }
                     val ua = headers["user-agent"].orEmpty()
                     val ref = headers["referer"].orEmpty()
+                    val origin = headers["origin"].orEmpty()
                     count(formats, link.type.name)
                     if (link.type !in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8)) count(reasons, "Format")
                     if (!link.url.startsWith("https://")) count(reasons, "HTTPS")
                     if (link.audioTracks.isNotEmpty()) count(reasons, "Ek ses")
                     if (!link.extractorData.isNullOrBlank()) count(reasons, "Ek oynatma verisi")
-                    if (!headers.keys.all { it in setOf("user-agent", "referer") }) {
+                    if (!headers.keys.all { it in mediaHeaderNames }) {
                         count(reasons, "Ek HTTP basliklari")
                         // Report only known header names, never header values or custom names.
                         val known = setOf("accept", "accept-language", "accept-encoding", "cache-control", "pragma", "origin", "cookie", "authorization", "range", "host", "connection", "content-type", "x-requested-with", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform")
-                        headers.keys.filter { it !in setOf("user-agent", "referer") }.map { if (it in known) it else "diger" }.distinct().forEach { count(extraHeaderTypes, it) }
+                        headers.keys.filter { it !in mediaHeaderNames }.map { if (it in known) it else "diger" }.distinct().forEach { count(extraHeaderTypes, it) }
                     }
                     if (!headers.values.all { it.length <= 512 && it.all { c -> c.code in 32..126 } }) count(reasons, "Baslik bicimi")
                     if (ref.isNotEmpty() && !ref.startsWith("https://")) count(reasons, "Referer bicimi")
+                    if (!validMediaOrigin(origin)) count(reasons, "Origin bicimi")
                     if (link.type in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8) &&
                         link.url.startsWith("https://") && link.audioTracks.isEmpty() &&
                         link.extractorData.isNullOrBlank() &&
-                        headers.keys.all { it in setOf("user-agent", "referer") } &&
+                        headers.keys.all { it in mediaHeaderNames } &&
                         headers.values.all { it.length <= 512 && it.all { c -> c.code in 32..126 } } &&
-                        (ref.isEmpty() || ref.startsWith("https://"))) {
-                        results.add(JSONObject().put("url", link.url).put("name", link.name).put("type", link.type.name).put("quality", link.quality).put("agent", ua).put("referer", ref))
+                        (ref.isEmpty() || ref.startsWith("https://")) && validMediaOrigin(origin)) {
+                        results.add(JSONObject().put("url", link.url).put("name", link.name).put("type", link.type.name).put("quality", link.quality).put("agent", ua).put("referer", ref).put("origin", origin))
                     }
                 })
                 val accepted = synchronized(results) { results.toList() }

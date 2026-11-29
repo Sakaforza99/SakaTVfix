@@ -1,0 +1,5 @@
+SakaTV - Standart HTTP Origin uyumluluk testi
+Mevcut SakaTVfix projesindeki iki diagnostic dosyasini gunceller.
+Yalnizca yetkili HTTPS yayinlarinda saglayicinin verdigi gecerli Origin degerini oldugu gibi iletir. Cookie, Authorization, DRM veya dogrulama kontrolleri degismez. Sahte Origin uretilmez.
+Android derlemesi ve gercek cihaz testi yapilmadi.
+PHP degismez. Mevcut build-media-diagnostic.yml ile derleyin.

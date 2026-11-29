@@ -1,0 +1,1 @@
+Bu paket yalnizca mevcut medya teshis motoruna baslik turlerinin sayimini ekler. Baslik degerleri, URL, kimlik bilgileri gosterilmez. Oynatma ve guvenlik kontrolleri degismez. Mevcut build-media-diagnostic.yml ile derleyin.

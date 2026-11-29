@@ -298,6 +298,7 @@ object SakaLocalBridge {
                 // Diagnostic counters only; never disclose URLs, tokens, headers or credentials.
                 val reasons = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
                 val formats = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+                val extraHeaderTypes = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
                 fun count(map: java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>, key: String) {
                     val counter = map[key] ?: java.util.concurrent.atomic.AtomicInteger().let { map.putIfAbsent(key, it) ?: it }
                     counter.incrementAndGet()
@@ -313,7 +314,12 @@ object SakaLocalBridge {
                     if (!link.url.startsWith("https://")) count(reasons, "HTTPS")
                     if (link.audioTracks.isNotEmpty()) count(reasons, "Ek ses")
                     if (!link.extractorData.isNullOrBlank()) count(reasons, "Ek oynatma verisi")
-                    if (!headers.keys.all { it in setOf("user-agent", "referer") }) count(reasons, "Ek HTTP basliklari")
+                    if (!headers.keys.all { it in setOf("user-agent", "referer") }) {
+                        count(reasons, "Ek HTTP basliklari")
+                        // Report only known header names, never header values or custom names.
+                        val known = setOf("accept", "accept-language", "accept-encoding", "cache-control", "pragma", "origin", "cookie", "authorization", "range", "host", "connection", "content-type", "x-requested-with", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform")
+                        headers.keys.filter { it !in setOf("user-agent", "referer") }.map { if (it in known) it else "diger" }.distinct().forEach { count(extraHeaderTypes, it) }
+                    }
                     if (!headers.values.all { it.length <= 512 && it.all { c -> c.code in 32..126 } }) count(reasons, "Baslik bicimi")
                     if (ref.isNotEmpty() && !ref.startsWith("https://")) count(reasons, "Referer bicimi")
                     if (link.type in setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8) &&
@@ -329,7 +335,8 @@ object SakaLocalBridge {
                 if (accepted.isEmpty()) {
                     val typesText = formats.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}:${it.value.get()}" }.ifEmpty { "yok" }
                     val reasonsText = reasons.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}:${it.value.get()}" }.ifEmpty { "yok" }
-                    return JSONObject().put("error", "Medya teshis: kaynak ${seen.get()}; format: $typesText; uyumsuzluk: $reasonsText")
+                    val extraText = extraHeaderTypes.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}:${it.value.get()}" }.ifEmpty { "yok" }
+                    return JSONObject().put("error", "Medya teshis: kaynak ${seen.get()}; format: $typesText; uyumsuzluk: $reasonsText; baslik turleri: $extraText")
                 }
                 return JSONObject().put("streams", JSONArray(accepted))
             }
